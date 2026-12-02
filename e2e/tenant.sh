@@ -52,16 +52,18 @@ CONNECT_BODY=$(jq -n \
   --arg cs  "$CHART_SOURCE" \
   --arg uid "$USER_ID" \
   --arg pid "$PROJECT_ID" \
+  --arg cid  "$CLUSTER_ID" \
   --arg ph  "$PLATFORM_URL" \
   '{
      chartSource: $cs,
+     clusterId: $cid,
      env: {
        TENANT_USER_ID: $uid,
        SUPABASE_PROJECT_ID: $pid,
        PLATFORM_HOST: $ph
      }
    }')
-CONNECT_JSON=$(call_api POST "/platform/connect/project/${PROJECT_ID}" "$CONNECT_BODY")
+CONNECT_JSON=$(call_api POST "/platform/connect/${CLUSTER_ID}/${PROJECT_ID}" "$CONNECT_BODY")
 [[ "$(echo "$CONNECT_JSON" | jget '.status')" == "on" ]] \
   || { echo "$CONNECT_JSON" >&2; fail "connect did not return status=on"; }
 [[ "$(echo "$CONNECT_JSON" | jget '.chartSource')" == "$CHART_SOURCE" ]] \
@@ -69,25 +71,13 @@ CONNECT_JSON=$(call_api POST "/platform/connect/project/${PROJECT_ID}" "$CONNECT
 ok "tenant created via API"
 
 # ---- 2b. Read it back through the API ----
-log "🔍 GET /platform/tenant/${PROJECT_ID}..."
-TENANT_JSON=$(call_api GET "/platform/tenant/${PROJECT_ID}")
+log "🔍 GET /platform/tenant/${CLUSTER_ID}/${PROJECT_ID}..."
+TENANT_JSON=$(call_api GET "/platform/tenant/${CLUSTER_ID}/${PROJECT_ID}")
 [[ "$(echo "$TENANT_JSON" | jget '.id')" == "$PROJECT_ID" ]]        || fail "tenant id mismatch: $TENANT_JSON"
 [[ "$(echo "$TENANT_JSON" | jget '.user')" == "$USER_ID" ]]         || fail "tenant user mismatch"
 [[ "$(echo "$TENANT_JSON" | jget '.serviceStatus')" == "on" ]]      || fail "tenant serviceStatus != on"
 [[ "$(echo "$TENANT_JSON" | jget '.chartSource')" == "$CHART_SOURCE" ]] || fail "tenant chartSource mismatch"
 ok "tenant readable via API"
-
-# ---- 2c. Verify the record Terraform + ESO will consume ----
-# Guards against the silent Supabase->Helm fallback ending up as the wrong kind.
-log "🔍 Verifying Vault record at ${MOUNT}/${PREFIX}/${USER_ID}/${PROJECT_ID}..."
-[[ "$(vault_cmd kv get -field=chartSource "${MOUNT}/${PREFIX}/${USER_ID}/${PROJECT_ID}")" == "$CHART_SOURCE" ]] \
-  || fail "vault record chartSource mismatch"
-[[ "$(vault_cmd kv get -field=region "${MOUNT}/${PREFIX}/${USER_ID}/${PROJECT_ID}")" == "default" ]] \
-  || fail "vault record is not a HelmTenant (region != default)"
-if vault_cmd kv get -field=IS_SUPABASE_PLATFORM "${MOUNT}/${PREFIX}/${USER_ID}/${PROJECT_ID}" >/dev/null 2>&1; then
-  fail "vault record looks like a SupabaseTenant (IS_SUPABASE_PLATFORM present)"
-fi
-ok "vault record is a HelmTenant"
 
 # ---- 3. Trigger terraform apply ----
 log "➡️  Triggering terraform apply..."

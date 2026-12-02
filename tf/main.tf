@@ -35,33 +35,29 @@ provider "helm" {
 locals {
   tenant_root = trim(var.tenant_prefix, "/")
 
-  # The vault provider marks listing names as sensitive. They are only user IDs,
-  # so strip the mark; for_each rejects sensitive values.
-  user_ids = nonsensitive(toset([
-    for k in try(data.vault_kv_secrets_list_v2.users.names, []) :
-    trimsuffix(k, "/")
-  ]))
+  # Everything this run is allowed to see lives under one folder:
+  #   <mount>/<tenant_prefix>/<user_id>/<cluster_id>/<tenant_id>
+  # One user, one cluster. Other users' tenants, and this user's tenants on
+  # other clusters, are never listed, so they can't be deployed here.
+  tenant_scope = "${local.tenant_root}/${var.user_id}/${var.cluster_id}"
 }
 
-data "vault_kv_secrets_list_v2" "users" {
+# Single listing, no per-user fan-out.
+data "vault_kv_secrets_list_v2" "tenants" {
   mount = var.tenant_mount
-  name  = local.tenant_root
-}
-
-data "vault_kv_secrets_list_v2" "projects" {
-  for_each = local.user_ids
-  mount    = var.tenant_mount
-  name     = "${local.tenant_root}/${each.value}"
+  name  = local.tenant_scope
 }
 
 locals {
-  # project_id => vault path (non-sensitive: IDs and paths only)
-  tenants_raw = nonsensitive(merge([
-    for user_id, listing in data.vault_kv_secrets_list_v2.projects : {
-      for k in try(listing.names, []) :
-      trimsuffix(k, "/") => "${local.tenant_root}/${user_id}/${trimsuffix(k, "/")}"
-    }
-  ]...))
+  # tenant_id => vault path (non-sensitive: IDs and paths only).
+  # The vault provider marks listing names as sensitive. They are only tenant
+  # IDs, so strip the mark; for_each rejects sensitive values.
+  # Entries with a trailing "/" are sub-folders, not tenant records: skip them.
+  tenants_raw = nonsensitive({
+    for k in try(data.vault_kv_secrets_list_v2.tenants.names, []) :
+    trimsuffix(k, "/") => "${local.tenant_scope}/${trimsuffix(k, "/")}"
+    if !endswith(k, "/")
+  })
 }
 
 # Read the full record per tenant so chartSource / defaultValues are available.
@@ -76,7 +72,8 @@ locals {
   tenants = {
     for project_id, path in local.tenants_raw : project_id => {
       project_id = project_id
-      user_id    = split("/", path)[1]
+      user_id    = var.user_id
+      cluster_id = var.cluster_id
       vault_key  = path
     }
   }
@@ -105,6 +102,34 @@ check "tenants_have_chart" {
   assert {
     condition     = length(local._missing_chart) == 0
     error_message = "Tenants missing chartSource: ${join(", ", keys(local._missing_chart))}"
+  }
+}
+
+locals {
+  # serviceStatus from each record: "on" (default when absent) or "off".
+  service_status = {
+    for p, _ in local.tenants_raw : p => nonsensitive(sensitive(
+      lower(trimspace(tostring(try(data.vault_kv_secret_v2.tenant[p].data["serviceStatus"], "on"))))
+    ))
+  }
+
+  # Only an explicit "off" stops a tenant. Anything else (including a typo)
+  # keeps it running, so a bad value can never uninstall a customer's workload.
+  tenants_running = {
+    for p, t in local.tenants : p => t
+    if local.service_status[p] != "off"
+  }
+
+  _bad_status = {
+    for p, s in local.service_status : p => s
+    if !contains(["on", "off"], s)
+  }
+}
+
+check "tenants_have_valid_status" {
+  assert {
+    condition     = length(local._bad_status) == 0
+    error_message = "Tenants with an unknown serviceStatus (treated as \"on\"): ${join(", ", keys(local._bad_status))}"
   }
 }
 
@@ -154,7 +179,7 @@ resource "kubernetes_manifest" "tenant_external_secret" {
 }
 
 resource "helm_release" "tenant" {
-  for_each = local.tenants
+  for_each = local.tenants_running
 
   name      = each.value.project_id
   chart     = local.tenant_data[each.key].chart_source

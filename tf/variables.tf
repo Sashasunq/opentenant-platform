@@ -1,4 +1,5 @@
 variable "vault_address" {
+  description = "Base address of Vault, without /v1."
   type        = string
 }
 
@@ -14,8 +15,28 @@ variable "tenant_mount" {
   default     = "secret"
 }
 
+variable "user_id" {
+  description = "ID of the user whose tenants this run deploys. Used as a Vault path segment, so only letters, digits, '-' and '_' are accepted."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]+$", var.user_id))
+    error_message = "user_id must be non-empty and contain only letters, digits, '-' and '_'."
+  }
+}
+
+variable "cluster_id" {
+  description = "ID of the registered cluster this run deploys to. Only tenants stored under tenants/<user_id>/<cluster_id>/ are applied."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]+$", var.cluster_id))
+    error_message = "cluster_id must be non-empty and contain only letters, digits, '-' and '_'."
+  }
+}
+
 variable "tenant_prefix" {
-  description = "Path under the mount, below which the platform writes <userId>/<projectId>."
+  description = "Path under the mount, below which the platform writes <userId>/<clusterId>/<tenantId>."
   type        = string
   default     = "tenants"
 }

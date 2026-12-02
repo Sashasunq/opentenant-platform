@@ -80,19 +80,22 @@ export class TenantController {
       .data;
   }
 
-  @Get('platform/tenant/:id')
+  @Get('platform/tenant/:clusterId/:id')
   @ApiResponse({ type: SupabaseTenantDTO })
+  @ApiParam({ name: 'clusterId' })
   @ApiParam({ name: 'id' })
   async getTenant(
+    @Param('clusterId') clusterId,
     @Param('id') id,
     @SupabaseCtx('userClaims') user: SupabaseContext['userClaims'],
   ) {
-    const tenant = await this.appService.getTenant(user!.id, id);
+    const tenant = await this.appService.getTenant(user!.id, id, clusterId);
     if (tenant?.id) {
       const tenantDto: SupabaseTenantDTO = {
         id: tenant.id,
         name: tenant.name,
         status: tenant.status,
+        clusterId,
         serviceStatus: tenant.serviceStatus,
         chartSource: tenant.chartSource,
         chartVersion: tenant.chartVersion as string,
@@ -107,16 +110,22 @@ export class TenantController {
       };
       return tenantDto;
     }
+    throw NotFoundException;
   }
 
-  @Put('platform/tenant/:id/:status')
+  @Put('platform/tenant/:clusterId/:id/:status')
   @ApiParam({ name: 'id' })
   @ApiParam({ name: 'status' })
+  @ApiParam({ name: 'clusterId' })
   async toggleTenant(
-    @Param() params: { id: string; status: 'on' | 'off' },
+    @Param() params: { id: string; status: 'on' | 'off'; clusterId: string },
     @SupabaseCtx('userClaims') user: SupabaseContext['userClaims'],
   ) {
-    const tenant = await this.appService.getTenant(user!.id, params.id);
+    const tenant = await this.appService.getTenant(
+      user!.id,
+      params.id,
+      params.clusterId,
+    );
     if (tenant) {
       tenant.serviceStatus = params.status;
       return await this.appService.updateTenant(tenant);
@@ -163,18 +172,25 @@ export class TenantController {
     return { redirectUri };
   }
 
-  @Post('platform/connect/project/:projectId') // was GET with :chart
+  @Post('platform/connect/:clusterId/:projectId')
+  @ApiParam({ name: 'clusterId' })
   @ApiParam({ name: 'projectId' })
   async connectProject(
+    @Param('clusterId') clusterId: string,
     @Param('projectId') projectId: string,
     @Body() body: ConnectProjectDTO,
     @SupabaseCtx('userClaims') user,
   ) {
-    const existing = await this.appService.getTenant(user!.id, projectId);
-    if (existing && existing.serviceStatus === 'on') {
-      return { status: 'on', chartSource: existing.chartSource };
+    const existing = await this.appService.getTenant(
+      user!.id,
+      projectId,
+      clusterId,
+    );
+    if (existing) {
+      return { status: existing.serviceStatus, chartSource: existing.chartSource };
     }
-    await this.appService.createTenant(user!.id, projectId, body);
+    await this.appService.createTenant(user!.id, clusterId, projectId, body);
     return { status: 'on', chartSource: body.chartSource };
+    // return await this.getTenant(clusterId, projectId, user)
   }
 }

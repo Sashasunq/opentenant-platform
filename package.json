@@ -40,7 +40,7 @@
     "client-oauth2": "^4.3.3",
     "dotenv": "^17.4.2",
     "express-session": "^1.19.0",
-    "git-adapter": "^1.0.1",
+    "git-adapter": "^1.1.1",
     "nestjs-pgmq": "0.0.5",
     "patch-package": "^8.0.1",
     "postinstall-postinstall": "^2.1.0",

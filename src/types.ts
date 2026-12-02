@@ -32,6 +32,7 @@ export interface SupabaseTenant extends Awaited<ReturnType<typeof getProject>> {
   created: number;
   updated: number;
   user: string;
+  clusterId: string;
   chartSource: string; // e.g. 'oci://ghcr.io/ffmpeglab/server-chart' or 'minio/minio'
   chartVersion?: string; // optional; empty = chart default
   defaultValues?: object; // merged into helm values
@@ -110,6 +111,8 @@ export class SupabaseTenantDTO implements Omit<
   @ApiProperty()
   id: string;
   @ApiProperty()
+  clusterId: string;
+  @ApiProperty()
   created: number;
   @ApiProperty()
   updated: number;
@@ -160,6 +163,8 @@ export class HelmTenant {
   name: string;
   @ApiProperty()
   created_at: string;
+  @ApiProperty()
+  clusterId: string;
   @ApiProperty({ required: false })
   defaultValues?: Record<string, unknown>;
 }

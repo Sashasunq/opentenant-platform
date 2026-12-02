@@ -40,11 +40,12 @@ export class TFProcessor {
       const run = await this.tfService.getRun(userId, tfId);
 
       console.info(`run ${run?.id} status ${run?.status}`);
-      if (!run?.id) throw new Error('task not found');
-      if (run?.status !== 'queue') return 'tf_is_already_running';
-      await this.tfService.updateRunStatus(tfId, 'running');
 
-      console.info('before read cluster', run.id);
+      if (!run?.id) throw new Error('run_not_found');
+
+      if (run?.status !== 'queue') return 'tf_is_already_running';
+
+      await this.tfService.updateRunStatus(tfId, 'running');
 
       const cluster = await this.k8s.readCluster(userId, run.cluster);
 
@@ -120,8 +121,10 @@ export class TFProcessor {
       kubeconfig: cluster.kubeconfig,
       vars: {
         image_tag: run.imageTag ?? '',
+        user_id: userId,
+        cluster_id: cluster.id,
       },
-      stateKey: cluster.id,
+      stateKey: `${userId}/${cluster.id}`,
       planOnly: !!run.planOnly,
       timeoutMs: 30 * 60 * 1000,
       onLog: (logs) => {

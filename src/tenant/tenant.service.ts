@@ -83,10 +83,13 @@ export class TenantService {
     return supaManagementClient;
   }
 
-  async getTenant(userId: string, projectId: string) {
+  async getTenant(userId: string, projectId: string, clusterId: string) {
     try {
       return (
-        await secretsClient.kvV2Read(`tenants/${userId}/${projectId}`, 'secret')
+        await secretsClient.kvV2Read(
+          `tenants/${userId}/${clusterId}/${projectId}`,
+          'secret',
+        )
       ).data as SupabaseTenant;
     } catch (error) {
       // console.error('tenant not found', error);
@@ -96,13 +99,13 @@ export class TenantService {
 
   async updateTenant(tenant: SupabaseTenant) {
     await secretsClient.kvV2Write(
-      `tenants/${tenant.user}/${tenant.id}`,
+      `tenants/${tenant.user}/${tenant.clusterId}/${tenant.id}`,
       'secret',
       {
         data: tenant,
       },
     );
-    return this.getTenant(tenant.user, tenant.id);
+    return this.getTenant(tenant.user, tenant.id, tenant.clusterId);
   }
 
   async applyMigration(userId: string, body: applyMigrationDTO) {
@@ -116,25 +119,33 @@ export class TenantService {
 
   async createTenant(
     userId: string,
+    clusterId: string,
     projectId: string,
     opts: ChartOpts,
   ): Promise<SupabaseTenant | HelmTenant> {
     const { chartSource } = opts;
     if (!chartSource) throw new Error('chartSource is required');
     try {
-      return await this.createSupabaseTenant({ projectId, userId, opts });
+      return await this.createSupabaseTenant({
+        projectId,
+        userId,
+        opts,
+        clusterId,
+      });
     } catch (err) {}
-    return this.createHelmTenant({ projectId, userId, opts });
+    return this.createHelmTenant({ projectId, userId, opts, clusterId });
   }
 
   async createHelmTenant({
     userId,
     projectId,
     opts,
+    clusterId,
   }: {
     projectId: string;
     userId: string;
     opts: ChartOpts;
+    clusterId: string;
   }) {
     const now = Date.now();
 
@@ -152,11 +163,16 @@ export class TenantService {
       region: 'default',
       tenantChart: opts.chartSource,
       created_at: now.toString(),
+      clusterId,
     };
 
-    await secretsClient.kvV2Write(`tenants/${userId}/${projectId}`, 'secret', {
-      data: newTenant,
-    });
+    await secretsClient.kvV2Write(
+      `tenants/${userId}/${clusterId}/${projectId}`,
+      'secret',
+      {
+        data: newTenant,
+      },
+    );
 
     return newTenant;
   }
@@ -165,10 +181,12 @@ export class TenantService {
     userId,
     projectId,
     opts,
+    clusterId,
   }: {
     projectId: string;
     userId: string;
     opts: ChartOpts;
+    clusterId: string;
   }) {
     const { bootstrapSQL } = opts;
     const supaManagementClient = await this.createSupaClient(userId);
@@ -214,6 +232,7 @@ export class TenantService {
     const newTenant: SupabaseTenant = {
       ...project,
       ...opts.env,
+      clusterId,
       id: projectId,
       user: userId,
       created: now,
@@ -249,9 +268,13 @@ export class TenantService {
       SUPABASE_PROJECT_ID: projectId,
     };
 
-    await secretsClient.kvV2Write(`tenants/${userId}/${projectId}`, 'secret', {
-      data: newTenant,
-    });
+    await secretsClient.kvV2Write(
+      `tenants/${userId}/${clusterId}/${projectId}`,
+      'secret',
+      {
+        data: newTenant,
+      },
+    );
     return newTenant;
   }
 
