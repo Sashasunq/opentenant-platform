@@ -967,12 +967,8 @@ Extra variables: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_SLUG`, 
 
 Known gaps for this part:
 
-- **Raw-body capture is missing in `main.ts`.** `/git/webhook/github` needs `req.rawBody` for HMAC verification and answers `400 Missing raw body` until the app is created with `rawBody: true` (or an `express.json({ verify })` middleware is mounted before Nest's body parser).
-- **Pipeline Vault keys are inconsistent.** `attachPipeline` writes `pipelines/{userId}/{key(projectId)}`, the webhook rewrites `pipelines/{userId}/{key(repoFullName)}`, and `detachPipeline` deletes `pipelines/repoIndex/{key(projectId)}` instead of the repo key.
-- **One pipeline per project, one project per repo.** The webhook finds the pipeline by scanning for `repoFullName`.
-- **Directory vs. file.** `path` is documented as a migrations directory with SHA-256 tracking, but the webhook fetches a single file and applies it as SQL.
-- **`GET /git/login/installation/callback` throws**, so the GitHub App installation ID is not persisted yet.
-- **`/validator/pipeline/...` is unauthenticated.** Guard it or restrict it to internal traffic.
+- **Git Webhook as are still WIP** `/git/webhook/github` needs `req.rawBody` for HMAC verification and answers `400 Missing raw body` until the app is created with `rawBody: true` (or an `express.json({ verify })` middleware is mounted before Nest's body parser).
+- **`/validator/pipeline/...` is unauthenticated.** Restrict it to internal traffic only.
 
 ---
 
