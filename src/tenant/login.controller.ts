@@ -6,7 +6,7 @@ import {
   Session,
   UseGuards,
 } from '@nestjs/common';
-import { SupabaseService } from './supabase.service';
+import { TenantService } from './tenant.service';
 import ClientOAuth2 from 'client-oauth2';
 import { config, supabaseEnv } from '../config';
 
@@ -15,7 +15,6 @@ import { getSupabaseProfile } from './supabase';
 import { ApiResponse } from '@nestjs/swagger';
 import { ConnectRedirectResponseDTO } from '../types';
 import type { SupabaseContext } from '@supabase/server';
-import { User } from '@supabase/supabase-js';
 
 const oauth2Client = new ClientOAuth2(config);
 
@@ -27,7 +26,7 @@ const oauth2Client = new ClientOAuth2(config);
   }),
 )
 export class LoginController {
-  constructor(private readonly appService: SupabaseService) {}
+  constructor(private readonly appService: TenantService) {}
 
   @Get('platform/login')
   @ApiResponse({ type: ConnectRedirectResponseDTO })

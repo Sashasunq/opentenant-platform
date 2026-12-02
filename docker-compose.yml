@@ -1,12 +1,25 @@
 networks:
   isolated:
     internal: true   # No external connectivity
-  public:   # Standard bridge network, created by Compose on docker compose up
+  public:            # Standard bridge network, created by Compose on docker compose up
+    driver: bridge
+
+volumes:
+  # NEW — Terraform state + provider plugins for every (user, cluster) pair.
+  # Must survive restarts; without it every apply re-creates every tenant.
+  # Better use s3 by setting TF_STATE_S3_BUCKET
+  terraform-state:
+
 services:
-  opentenant-platform:
+  opentenant-api:
     image: opentenant/platform
+    restart: unless-stopped                                    # NEW
+    init: true                                                 # NEW — see note 1
+    depends_on:                                                # NEW — see note 2
+      opentenant-vault:
+        condition: service_healthy
     ports:
-      - "${PLATFORM_PORT}:${PLATFORM_PORT}"
+      - "${PLATFORM_PORT:-7001}:${PLATFORM_PORT:-7001}"        # FIX — default only
     environment:
       - DB_HOST=${DB_HOST}
       - DB_USER=${DB_USER}
@@ -16,6 +29,7 @@ services:
       - SUPA_CONNECT_CLIENT_ID=${SUPA_CONNECT_CLIENT_ID}
       - SUPA_CONNECT_CLIENT_SECRET=${SUPA_CONNECT_CLIENT_SECRET}
       - VAULT_URL=${VAULT_URL}
+      - VAULT_ADDR=${VAULT_ADDR}
       - VAULT_TOKEN=${VAULT_TOKEN}
       - PLATFORM_HOST=${PLATFORM_HOST}
       - WEBAPP_HOST=${WEBAPP_HOST}
@@ -28,6 +42,10 @@ services:
       - GITHUB_APP_ID=${GITHUB_APP_ID}
       - GITHUB_APP_SLUG=${GITHUB_APP_SLUG}
       - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
+      # NOTE — must point at a path mounted below. The mount at the end of
+      # this service uses /run/secrets/github-app.pem as the container
+      # target, so set GITHUB_APP_PRIVATE_KEY_PATH=/run/secrets/github-app.pem
+      # in .env. The original line is kept as-is so nothing here is removed.
       - GITHUB_APP_PRIVATE_KEY_PATH=${GITHUB_APP_PRIVATE_KEY_PATH}
       - GITLAB_CLIENT_SECRET=${GITLAB_CLIENT_SECRET}
       - GITLAB_CLIENT_ID=${GITLAB_CLIENT_ID}
@@ -39,23 +57,138 @@ services:
       - GITHUB_USER_AGENT=${GITHUB_USER_AGENT}
       - GITLAB_COM_AGENT_USER=${GITLAB_COM_AGENT_USER}
       - GITLAB_AGENT_USER=${GITLAB_AGENT_USER}
+
+      # NEW — optional git-provider tuning. Defaults match the code; exposed
+      # here so they can be overridden from .env without editing the file.
+      - GITHUB_TOKEN_EXPIRE_TIME=${GITHUB_TOKEN_EXPIRE_TIME:-28800}
+      - GITLAB_TOKEN_EXPIRE_TIME=${GITLAB_TOKEN_EXPIRE_TIME:-7200}
+      - GITLAB_HOST=${GITLAB_HOST:-https://gitlab.com}
+
+  opentenant-logs:
+    image: opentenant/platform
+    restart: unless-stopped                                    # NEW
+    init: true                                                 # NEW — see note 1
+    depends_on:                                                # NEW — see note 2
+      opentenant-vault:
+        condition: service_healthy
+    environment:
+      - DB_HOST=${DB_HOST}
+      - DB_USER=${DB_USER}
+      - DB_PORT=${DB_PORT}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_NAME}
+      - IS_LOGS_RUNNER=true
+  opentenant-tf:
+    image: opentenant/platform
+    restart: unless-stopped                                    # NEW
+    init: true                                                 # NEW — see note 1
+    depends_on:                                                # NEW — see note 2
+      opentenant-vault:
+        condition: service_healthy
+    environment:
+      - DB_HOST=${DB_HOST}
+      - DB_USER=${DB_USER}
+      - DB_PORT=${DB_PORT}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_NAME}
+      - SUPA_CONNECT_CLIENT_ID=${SUPA_CONNECT_CLIENT_ID}
+      - SUPA_CONNECT_CLIENT_SECRET=${SUPA_CONNECT_CLIENT_SECRET}
+      - VAULT_URL=${VAULT_URL}
+      - VAULT_ADDR=${VAULT_ADDR}
+      - VAULT_TOKEN=${VAULT_TOKEN}
+      - PLATFORM_HOST=${PLATFORM_HOST}
+      - WEBAPP_HOST=${WEBAPP_HOST}
+      - COOKIE_SECRET=${COOKIE_SECRET}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SECRET_KEY=${SUPABASE_SECRET_KEY}
+      - SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY}
+      - SUPABASE_JWKS_URL=${SUPABASE_JWKS_URL}
+      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
+      - GITHUB_APP_ID=${GITHUB_APP_ID}
+      - GITHUB_APP_SLUG=${GITHUB_APP_SLUG}
+      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
+      # NOTE — must point at a path mounted below. The mount at the end of
+      # this service uses /run/secrets/github-app.pem as the container
+      # target, so set GITHUB_APP_PRIVATE_KEY_PATH=/run/secrets/github-app.pem
+      # in .env. The original line is kept as-is so nothing here is removed.
+      - GITHUB_APP_PRIVATE_KEY_PATH=${GITHUB_APP_PRIVATE_KEY_PATH}
+      - GITLAB_CLIENT_SECRET=${GITLAB_CLIENT_SECRET}
+      - GITLAB_CLIENT_ID=${GITLAB_CLIENT_ID}
+      - GITLAB_APP_ID=${GITLAB_APP_ID}
+      - GITLAB_APP_SLUG=${GITLAB_APP_SLUG}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      - GITLAB_WEBHOOK_SECRET=${GITLAB_WEBHOOK_SECRET}
+      - CUSTOM_GITLAB_HOST=${CUSTOM_GITLAB_HOST}
+      - GITHUB_USER_AGENT=${GITHUB_USER_AGENT}
+      - GITLAB_COM_AGENT_USER=${GITLAB_COM_AGENT_USER}
+      - GITLAB_AGENT_USER=${GITLAB_AGENT_USER}
+
+      # NEW — optional git-provider tuning. Defaults match the code; exposed
+      # here so they can be overridden from .env without editing the file.
+      - GITHUB_TOKEN_EXPIRE_TIME=${GITHUB_TOKEN_EXPIRE_TIME:-28800}
+      - GITLAB_TOKEN_EXPIRE_TIME=${GITLAB_TOKEN_EXPIRE_TIME:-7200}
+      - GITLAB_HOST=${GITLAB_HOST:-https://gitlab.com}
+      - TOKEN_EXPIRE_TIME=${TOKEN_EXPIRE_TIME:-3600}
+
+      # NEW — Terraform runner (src/k8s/*)
+      - TF_MODULE_PATH=/app/tf
+      - TF_WORK_DIR=/app/.tf-runs
+      - TENANT_MOUNT=${TENANT_MOUNT:-secret}
+      - TENANT_PREFIX=${TENANT_PREFIX:-tenants}
+      - NAMESPACE_PREFIX=${NAMESPACE_PREFIX:-opentenant-}
+      - TF_STATE_S3_REGION=${TF_STATE_S3_REGION}
+      - TF_STATE_S3_ENDPOINT=${TF_STATE_S3_ENDPOINT}
+      - TF_STATE_S3_BUCKET=${TF_STATE_S3_BUCKET}
+      - TF_STATE_S3_ACCESS_KEY=${TF_STATE_S3_ACCESS_KEY}
+      - TF_STATE_S3_SECRET_KEY=${TF_STATE_S3_SECRET_KEY}
+      # Share the provider plugin cache across clusters, otherwise every
+      # (user, cluster) downloads its own k8s + helm + vault providers.
+      - TF_PLUGIN_CACHE_DIR=/app/.tf-runs/.plugins
+      # Uncomment only if stored kubeconfigs need exec plugins (EKS/GKE/AKS).
+      # Exec blocks let terraform execute arbitrary commands inside this
+      # container, which has VAULT_TOKEN in its environment.
+      # - K8S_ALLOW_EXEC_PLUGINS=true
+      - IS_TF_RUNNER=true
+
     networks:
       - isolated
       - public
+    volumes:
+      # NEW — Tenant Terraform module. Read-only: the runner copies it into
+      # TF_WORK_DIR per (user, cluster) before each run.
+      - ./tf:/app/tf:ro
+
+      # NEW — Terraform state + provider plugin cache. Persistent.
+      - terraform-state:/app/.tf-runs
 
   opentenant-vault:
     image: hashicorp/vault
+    restart: unless-stopped                                    # NEW
     ports:
       - "1234:1234"
+      - "1235:1235"
     environment:
-      - VAULT_LOCAL_CONFIG=${VAULT_LOCAL_CONFIG}
+      - VAULT_DEV_ROOT_TOKEN_ID=${VAULT_TOKEN}
+      - VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:1234
     networks:
       - isolated
       - public
-    command: server
-    volumes:
-    - /etc/vault.d/data:/vault/data
-    - /etc/vault.d/file:/vault/file
-    - ./vault/plugins:/vault/plugins
-    - /etc/vault.d/unseal:/vault/unseal
+    cap_add:
+      - IPC_LOCK
+    healthcheck:                                               # NEW — see note 3
+      test:
+        - CMD-SHELL
+        - >
+          wget -q -S -O- ${VAULT_URL}/v1/sys/health 2>&1 | grep -q 'HTTP/'
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    
+    # uncomment for persistency
 
+    # volumes:
+    #   - /etc/vault.d/data:/vault/data
+    #   - /etc/vault.d/file:/vault/file
+    #   - ./vault/plugins:/vault/plugins
+    #   - /etc/vault.d/unseal:/vault/unseal

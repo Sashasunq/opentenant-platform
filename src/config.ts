@@ -1,5 +1,7 @@
 import * as vault from 'vault-client-typescript';
 import { Users } from './model/user.entity';
+import { TF } from './model/tf.entity';
+import { LogPiece } from './model/logpiece.entity';
 
 export const SUPABASE_PLATFORM = 'https://api.supabase.com/';
 
@@ -14,8 +16,16 @@ export const config = {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
-    entities: [Users],
+    entities: [Users, TF, LogPiece],
     synchronize: false,
+  },
+  queue: {
+    task: process.env.TASK_QUEUE || 'task',
+    name: process.env.TF_QUEUE || 'tf',
+    logs: process.env.LOGS_QUEUE || 'logs',
+    isTaskRunner: process.env.IS_TASK_RUNNER === 'true' ? true : false,
+    isTFRunner: process.env.IS_TF_RUNNER === 'true' ? true : false,
+    isLogsRunner: process.env.IS_LOGS_RUNNER === 'true' ? true : false,
   },
   clientId: process.env.SUPA_CONNECT_CLIENT_ID,
   clientSecret: process.env.SUPA_CONNECT_CLIENT_SECRET,
@@ -23,24 +33,23 @@ export const config = {
   accessTokenUri: 'https://api.supabase.com/v1/oauth/token',
   customGitlabHost:
     process.env.CUSTOM_GITLAB_HOST || 'https://gitlab.ffmpeglab.com',
-  githubAgentUser: process.env.GITHUB_USER_AGENT || 'ffmpeglabs',
-  gitlabComAgentUser: process.env.GITLAB_COM_AGENT_USER || 'ffmpeglab1',
-  customGitlabAgentUser: process.env.GITLAB_AGENT_USER || 'ffmpeglabs',
+  githubAgentUser: process.env.GITHUB_USER_AGENT || 'opentenants',
+  gitlabComAgentUser: process.env.GITLAB_COM_AGENT_USER || 'opentenants',
+  customGitlabAgentUser: process.env.GITLAB_AGENT_USER || 'opentenants',
   redirectUri: PLATFORM_HOST + '/platform/oauth2/callback',
   supabaseConnectRedirect:
     process.env.WEBAPP_HOST + '/pipelines?showPipelineTemplates=true',
   gitConnectRedirect: process.env.WEBAPP_HOST + '/editor',
 };
 
-export const TENANT_WORKER_LOGIN = 'worker@ffmpeglab.com';
+export const TENANT_WORKER_LOGIN = process.env.TENANT_WORKER_LOGIN ?? '';
 export const SUPABASE_URL = process.env.SUPABASE_URL;
 export const SUPABASE_PUBLISHABLE_KEY = process.env
   .SUPABASE_PUBLISHABLE_KEY as string;
 export const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY as string;
 export const SUPABASE_JWKS_URL = process.env.SUPABASE_JWKS_URL as string;
 
-export const FFMPEGLAB_PLATFORM_PORT =
-  process.env.FFMPEGLAB_PLATFORM_PORT ?? 7001;
+export const PLATFORM_PORT = process.env.PLATFORM_PORT ?? 7001;
 
 export const organizationsUri = SUPABASE_PLATFORM + 'v1/organizations';
 
@@ -53,13 +62,16 @@ export const vaultClientConfig = new vault.Configuration({
   },
 });
 
+export const vaultAddress = process.env.VAULT_ADDR as string;
+
+export const vaultToken = process.env.VAULT_TOKEN as string;
 export const supabaseEnv = {
   url: SUPABASE_URL,
   publishableKeys: {
     default: SUPABASE_PUBLISHABLE_KEY,
   },
   secretKeys: { default: SUPABASE_SECRET_KEY as string },
-  jwks: new URL(SUPABASE_JWKS_URL as string),
+  jwks: SUPABASE_JWKS_URL ? new URL(SUPABASE_JWKS_URL as string) : undefined,
 };
 
 export default {};

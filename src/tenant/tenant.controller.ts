@@ -9,7 +9,7 @@ import {
   Session,
   UseGuards,
 } from '@nestjs/common';
-import { SupabaseService } from './supabase.service';
+import { TenantService } from './tenant.service';
 import ClientOAuth2 from 'client-oauth2';
 import { config, supabaseEnv } from '../config';
 import {
@@ -17,6 +17,7 @@ import {
   SupabaseTenantDTO,
   ConnectRedirectResponseDTO,
   applyMigrationDTO,
+  ConnectProjectDTO,
 } from '../types';
 
 import { withSupabase, SupabaseCtx } from '@supabase/server/adapters/nestjs';
@@ -38,8 +39,8 @@ const oauth2Client = new ClientOAuth2(config);
   }),
 )
 @ApiBearerAuth('user')
-export class SupabaseController {
-  constructor(private readonly appService: SupabaseService) {}
+export class TenantController {
+  constructor(private readonly appService: TenantService) {}
 
   @Get('platform/me')
   @ApiResponse({ type: SupabaseCtx['userClaims'] })
@@ -79,41 +80,54 @@ export class SupabaseController {
       .data;
   }
 
-  @Get('platform/tenant/:id')
+  @Get('platform/tenant/:clusterId/:id')
   @ApiResponse({ type: SupabaseTenantDTO })
+  @ApiParam({ name: 'clusterId' })
   @ApiParam({ name: 'id' })
   async getTenant(
+    @Param('clusterId') clusterId,
     @Param('id') id,
     @SupabaseCtx('userClaims') user: SupabaseContext['userClaims'],
   ) {
-    const tenant = await this.appService.getTenant(user!.id, id);
+    const tenant = await this.appService.getTenant(user!.id, id, clusterId);
     if (tenant?.id) {
-      const tenantDto = {
+      const tenantDto: SupabaseTenantDTO = {
         id: tenant.id,
         name: tenant.name,
         status: tenant.status,
-        ffmpeglabStatus: tenant.ffmpeglabStatus,
+        clusterId,
+        serviceStatus: tenant.serviceStatus,
+        chartSource: tenant.chartSource,
+        chartVersion: tenant.chartVersion as string,
+        tenantChart: tenant.tenantChart as string,
+        bootstrapSQL: tenant.bootstrapSQL as string,
         ref: tenant.ref,
         region: tenant.region,
         created: tenant.created,
         created_at: tenant.created_at,
         user: tenant.user,
         updated: tenant.updated,
-      } as SupabaseTenantDTO;
+      };
       return tenantDto;
     }
+    throw NotFoundException;
   }
 
-  @Put('platform/tenant/:id/:status')
+  @Put('platform/tenant/:clusterId/:id/:status')
   @ApiParam({ name: 'id' })
   @ApiParam({ name: 'status' })
+  @ApiParam({ name: 'clusterId' })
   async toggleTenant(
-    @Param() params: { id: string; status: 'on' | 'off' },
+    @Param() params: { id: string; status: 'on' | 'off'; clusterId: string },
     @SupabaseCtx('userClaims') user: SupabaseContext['userClaims'],
   ) {
-    const tenant = await this.appService.getTenant(user!.id, params.id);
+    const tenant = await this.appService.getTenant(
+      user!.id,
+      params.id,
+      params.clusterId,
+    );
     if (tenant) {
-      tenant.ffmpeglabStatus = params.status;
+      tenant.serviceStatus = params.status;
       return await this.appService.updateTenant(tenant);
     }
     throw NotFoundException;
@@ -158,20 +172,25 @@ export class SupabaseController {
     return { redirectUri };
   }
 
-  @Get('platform/connect/project/:projectId')
+  @Post('platform/connect/:clusterId/:projectId')
+  @ApiParam({ name: 'clusterId' })
   @ApiParam({ name: 'projectId' })
   async connectProject(
-    @Param('projectId') projectId,
-    @SupabaseCtx('userClaims') user: SupabaseContext['userClaims'],
+    @Param('clusterId') clusterId: string,
+    @Param('projectId') projectId: string,
+    @Body() body: ConnectProjectDTO,
+    @SupabaseCtx('userClaims') user,
   ) {
-    const existingTenant = await this.appService.getTenant(user!.id, projectId);
-
-    if (existingTenant && existingTenant.ffmpeglabStatus === 'on') {
-      return { status: 'on' };
+    const existing = await this.appService.getTenant(
+      user!.id,
+      projectId,
+      clusterId,
+    );
+    if (existing) {
+      return { status: existing.serviceStatus, chartSource: existing.chartSource };
     }
-
-    await this.appService.createTenant(user!.id, projectId);
-
-    return { status: 'on' };
+    await this.appService.createTenant(user!.id, clusterId, projectId, body);
+    return { status: 'on', chartSource: body.chartSource };
+    // return await this.getTenant(clusterId, projectId, user)
   }
 }
